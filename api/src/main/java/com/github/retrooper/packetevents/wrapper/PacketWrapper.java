@@ -46,6 +46,7 @@ import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
 import com.github.retrooper.packetevents.event.ProtocolPacketEvent;
+import com.github.retrooper.packetevents.event.simple.ItemStackDecodeEvent;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.manager.server.VersionComparison;
 import com.github.retrooper.packetevents.netty.buffer.ByteBufHelper;
@@ -148,6 +149,9 @@ public class PacketWrapper<T extends PacketWrapper<T>> {
     private static final int MODERN_MESSAGE_LENGTH = 262144;
     private static final int LEGACY_MESSAGE_LENGTH = 32767;
 
+    @Nullable
+    protected ProtocolPacketEvent event;
+
     public PacketWrapper(ClientVersion clientVersion, ServerVersion serverVersion, int packetID) {
         if (packetID == -1) {
             throw new IllegalArgumentException("Packet does not exist on this protocol version!");
@@ -163,6 +167,7 @@ public class PacketWrapper<T extends PacketWrapper<T>> {
     }
 
     public PacketWrapper(PacketReceiveEvent event, boolean readData) {
+        this.event = event;
         this.clientVersion = event.getUser().getClientVersion();
         this.serverVersion = event.getServerVersion();
         this.user = event.getUser();
@@ -178,6 +183,7 @@ public class PacketWrapper<T extends PacketWrapper<T>> {
     }
 
     public PacketWrapper(PacketSendEvent event, boolean readData) {
+        this.event = event;
         this.clientVersion = event.getUser().getClientVersion();
         this.serverVersion = event.getServerVersion();
         this.buffer = event.getByteBuf();
@@ -282,6 +288,10 @@ public class PacketWrapper<T extends PacketWrapper<T>> {
     //TODO public void transform(int protocolVersion) {}
     //Current idea change server version, but still think more
 
+    @Nullable
+    public ProtocolPacketEvent getProtocolEvent() {
+        return this.event;
+    }
     public final void readEvent(ProtocolPacketEvent event) {
         PacketWrapper<?> last = event.getLastUsedWrapper();
         if (this.getClass().isInstance(last)) {
@@ -489,6 +499,18 @@ public class PacketWrapper<T extends PacketWrapper<T>> {
     public ItemStack readItemStackModern() {
         return ItemStackSerialization.readModern(this);
     }
+
+
+    public ItemStack callItemStackDecodeEvent(ItemStack var1) {
+        if (this.event != null) {
+            ItemStackDecodeEvent var5 = new ItemStackDecodeEvent(this, this.event, var1);
+            PacketEvents.getAPI().getEventManager().callEvent(var5, () -> {}, !this.event.isAutoProtocolTranslation());
+            return var5.getItemStack();
+        } else {
+            return var1;
+        }
+    }
+
 
     public ItemStack readPresentItemStack() {
         ItemStack itemStack = this.readItemStack();

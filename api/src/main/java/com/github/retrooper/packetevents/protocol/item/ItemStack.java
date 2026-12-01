@@ -88,6 +88,7 @@ public class ItemStack {
      */
     @ApiStatus.Obsolete
     private int legacyData;
+    private int decodedSizeBytes = -1;
 
     private ItemStack(
             ItemType type,
@@ -643,6 +644,14 @@ public class ItemStack {
 
     public static Builder builder() {
         return new Builder();
+    }
+
+    public int getDecodedSizeBytes() {
+        return this.decodedSizeBytes;
+    }
+
+    public void setDecodedSizeBytes(int value) {
+        this.decodedSizeBytes = value;
     }
 
     public static class Builder {

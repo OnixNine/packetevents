@@ -19,6 +19,7 @@
 package com.github.retrooper.packetevents.protocol.item;
 
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
+import com.github.retrooper.packetevents.netty.buffer.ByteBufHelper;
 import com.github.retrooper.packetevents.protocol.component.PatchableComponentMap;
 import com.github.retrooper.packetevents.protocol.item.type.ItemType;
 import com.github.retrooper.packetevents.protocol.item.type.ItemTypes;
@@ -91,8 +92,10 @@ public final class ItemStackSerialization {
     }
 
     public static ItemStack read(PacketWrapper<?> wrapper) {
-        return wrapper.getServerVersion().isNewerThanOrEquals(ServerVersion.V_1_20_5)
+        int readerIndex = ByteBufHelper.readerIndex(wrapper.buffer);
+        ItemStack stack = wrapper.getServerVersion().isNewerThanOrEquals(ServerVersion.V_1_20_5)
                 ? readModern(wrapper) : readLegacy(wrapper);
+        return finishItemStackRead(wrapper, stack, readerIndex);
     }
 
     public static void write(PacketWrapper<?> wrapper, @Nullable ItemStack stack) {
@@ -155,14 +158,16 @@ public final class ItemStackSerialization {
      * Added with 1.20.5
      */
     public static ItemStack readModern(PacketWrapper<?> wrapper) {
-        return readModern(wrapper, false);
+        int readerIndex = ByteBufHelper.readerIndex(wrapper.buffer);
+        return finishItemStackRead(wrapper, readModern(wrapper, false), readerIndex);
     }
 
     /**
      * Added with 1.21.5
      */
     public static ItemStack readUntrusted(PacketWrapper<?> wrapper) {
-        return readModern(wrapper, true);
+        int var1 = ByteBufHelper.readerIndex(wrapper.buffer);
+        return finishItemStackRead(wrapper, readModern(wrapper, true), var1);
     }
 
     private static ItemStack readModern(PacketWrapper<?> wrapper, boolean lengthPrefixed) {
@@ -198,4 +203,14 @@ public final class ItemStackSerialization {
         wrapper.writeMappedEntity(stack.getType());
         PatchableComponentMap.write(wrapper, stack, lengthPrefixed);
     }
+
+    private static ItemStack finishItemStackRead(PacketWrapper<?> packetWrapper, ItemStack itemStack, int bytes) {
+        if (itemStack.isEmpty()) {
+            return itemStack;
+        }
+
+        itemStack.setDecodedSizeBytes(ByteBufHelper.readerIndex(packetWrapper.buffer) - bytes);
+        return packetWrapper.callItemStackDecodeEvent(itemStack);
+    }
+
 }
