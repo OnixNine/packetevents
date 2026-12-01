@@ -47,6 +47,8 @@ import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
 import com.github.retrooper.packetevents.event.ProtocolPacketEvent;
 import com.github.retrooper.packetevents.event.simple.ItemStackDecodeEvent;
+import com.github.retrooper.packetevents.event.simple.NBTDecodeEvent;
+import com.github.retrooper.packetevents.event.simple.ReadSlotsEvent;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.manager.server.VersionComparison;
 import com.github.retrooper.packetevents.netty.buffer.ByteBufHelper;
@@ -550,7 +552,34 @@ public class PacketWrapper<T extends PacketWrapper<T>> {
     }
 
     public NBT readNBTRaw() {
-        return NBTCodec.readNBTFromBuffer(buffer, serverVersion);
+        int readerIndex = ByteBufHelper.readerIndex(this.buffer);
+        NBT nbt = NBTCodec.readNBTFromBuffer(this.buffer, this.serverVersion);
+        this.setDecodedNBTSize(nbt, readerIndex);
+        return this.callNBTDecodeEvent(nbt);
+    }
+
+
+    public void callReadSlotsEvent(int var1) {
+        if (this.event != null) {
+            ReadSlotsEvent var5 = new ReadSlotsEvent(this, this.event, var1);
+            PacketEvents.getAPI().getEventManager().callEvent(var5, () -> {}, !this.event.isAutoProtocolTranslation());
+        }
+    }
+
+    private NBT callNBTDecodeEvent(NBT nbt) {
+        if (this.event != null && nbt != null) {
+            NBTDecodeEvent nbtDecodeEvent = new NBTDecodeEvent(this, this.event, nbt, nbt.getDecodedSizeBytes());
+            PacketEvents.getAPI().getEventManager().callEvent(nbtDecodeEvent, () -> {}, !this.event.isAutoProtocolTranslation());
+            return nbtDecodeEvent.getNbt();
+        } else {
+            return nbt;
+        }
+    }
+
+    private void setDecodedNBTSize(NBT nbt, int i) {
+        if (nbt != null && nbt != NBTEnd.INSTANCE) {
+            nbt.setDecodedSizeBytes(ByteBufHelper.readerIndex(this.buffer) - i);
+        }
     }
 
     public NBTCompound readUnlimitedNBT() {
@@ -558,7 +587,10 @@ public class PacketWrapper<T extends PacketWrapper<T>> {
     }
 
     public NBT readUnlimitedNBTRaw() {
-        return NBTCodec.readNBTFromBuffer(buffer, serverVersion, NBTLimiter.noop());
+        int readerIndex = ByteBufHelper.readerIndex(this.buffer);
+        NBT nbt = NBTCodec.readNBTFromBuffer(this.buffer, this.serverVersion, NBTLimiter.noop());
+        this.setDecodedNBTSize(nbt, readerIndex);
+        return nbt;
     }
 
     public void writeNBT(NBTCompound nbt) {

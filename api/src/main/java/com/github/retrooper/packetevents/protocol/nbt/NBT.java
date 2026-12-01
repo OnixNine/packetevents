@@ -47,4 +47,13 @@ public abstract class NBT {
         }
         throw new NbtCodecException("expected: " + clazz.getName() + ", actual: " + this);
     }
+    private int decodedSizeBytes = -1;
+
+    public int getDecodedSizeBytes() {
+        return this.decodedSizeBytes;
+    }
+
+    public void setDecodedSizeBytes(int var1) {
+        this.decodedSizeBytes = var1;
+    }
 }
