@@ -121,7 +121,7 @@ public class WrapperPlayClientClickWindow extends PacketWrapper<WrapperPlayClien
         if (this.serverVersion.isNewerThanOrEquals(ServerVersion.V_1_21_5)) {
             this.hashedSlots = this.readMap(
                     ew -> Math.toIntExact(ew.readShort()),
-                    HashedStack::readOptional,
+                    HashedStack::readOptional,this::callReadSlotsEvent,
                     MAX_SLOT_COUNT
             );
             this.carriedHashedStack = HashedStack.read(this);
@@ -129,7 +129,7 @@ public class WrapperPlayClientClickWindow extends PacketWrapper<WrapperPlayClien
             if (this.serverVersion.isNewerThanOrEquals(ServerVersion.V_1_17)) {
                 this.slots = this.readMap(
                         packetWrapper -> Math.toIntExact(packetWrapper.readShort()),
-                        PacketWrapper::readItemStack
+                        PacketWrapper::readItemStack,this::callReadSlotsEvent,Integer.MAX_VALUE
                 );
             }
             this.carriedItemStack = this.readItemStack();

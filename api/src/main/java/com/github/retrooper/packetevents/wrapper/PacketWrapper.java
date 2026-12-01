@@ -130,6 +130,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 
@@ -456,14 +457,15 @@ public class PacketWrapper<T extends PacketWrapper<T>> {
     }
 
     public <K, V> Map<K, V> readMap(Reader<K> keyFunction, Reader<V> valueFunction) {
-        return this.readMap(keyFunction, valueFunction, Integer.MAX_VALUE);
+        return this.readMap(keyFunction, valueFunction,cons -> {}, Integer.MAX_VALUE);
     }
 
-    public <K, V> Map<K, V> readMap(Reader<K> keyFunction, Reader<V> valueFunction, int maxSize) {
+    public <K, V> Map<K, V> readMap(Reader<K> keyFunction, Reader<V> valueFunction, Consumer<Integer> consumer, int maxSize) {
         int size = this.readVarInt();
         if (size > maxSize) {
             throw new RuntimeException(size + " elements exceeded max size of: " + maxSize);
         }
+        consumer.accept(size);
         this.checkElementCount(size);
 
         Map<K, V> map = new HashMap<>(size);
