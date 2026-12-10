@@ -46,6 +46,9 @@ import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
 import com.github.retrooper.packetevents.event.ProtocolPacketEvent;
+import com.github.retrooper.packetevents.event.simple.ItemStackDecodeEvent;
+import com.github.retrooper.packetevents.event.simple.NBTDecodeEvent;
+import com.github.retrooper.packetevents.event.simple.ReadSlotsEvent;
 import com.github.retrooper.packetevents.exception.PacketProcessException;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.manager.server.VersionComparison;
@@ -131,6 +134,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 
@@ -153,6 +157,9 @@ public class PacketWrapper<T extends PacketWrapper<T>> {
     private static final int LEGACY_MESSAGE_LENGTH = 32767;
     private static final int MAX_INITIAL_COLLECTION_CAPACITY = 1024;
 
+    @Nullable
+    protected ProtocolPacketEvent event;
+
     public PacketWrapper(ClientVersion clientVersion, ServerVersion serverVersion, int packetID) {
         if (packetID == -1) {
             throw new IllegalArgumentException("Packet does not exist on this protocol version!");
@@ -168,6 +175,7 @@ public class PacketWrapper<T extends PacketWrapper<T>> {
     }
 
     public PacketWrapper(PacketReceiveEvent event, boolean readData) {
+        this.event = event;
         this.clientVersion = event.getUser().getClientVersion();
         this.serverVersion = event.getServerVersion();
         this.user = event.getUser();
@@ -183,6 +191,7 @@ public class PacketWrapper<T extends PacketWrapper<T>> {
     }
 
     public PacketWrapper(PacketSendEvent event, boolean readData) {
+        this.event = event;
         this.clientVersion = event.getUser().getClientVersion();
         this.serverVersion = event.getServerVersion();
         this.buffer = event.getByteBuf();
@@ -286,6 +295,11 @@ public class PacketWrapper<T extends PacketWrapper<T>> {
 
     //TODO public void transform(int protocolVersion) {}
     //Current idea change server version, but still think more
+
+    @Nullable
+    public ProtocolPacketEvent getProtocolEvent() {
+        return this.event;
+    }
 
     public final void readEvent(ProtocolPacketEvent event) {
         try {
@@ -455,14 +469,15 @@ public class PacketWrapper<T extends PacketWrapper<T>> {
     }
 
     public <K, V> Map<K, V> readMap(Reader<K> keyFunction, Reader<V> valueFunction) {
-        return this.readMap(keyFunction, valueFunction, Integer.MAX_VALUE);
+        return this.readMap(keyFunction, valueFunction, cons -> {}, Integer.MAX_VALUE);
     }
 
-    public <K, V> Map<K, V> readMap(Reader<K> keyFunction, Reader<V> valueFunction, int maxSize) {
+    public <K, V> Map<K, V> readMap(Reader<K> keyFunction, Reader<V> valueFunction, Consumer<Integer> consumer, int maxSize) {
         int size = this.readVarInt();
         if (size > maxSize) {
             throw new RuntimeException(size + " elements exceeded max size of: " + maxSize);
         }
+        consumer.accept(size);
         this.checkElementCount(size);
 
         Map<K, V> map = new HashMap<>(Math.min(size, MAX_INITIAL_COLLECTION_CAPACITY));
@@ -499,6 +514,39 @@ public class PacketWrapper<T extends PacketWrapper<T>> {
 
     public ItemStack readItemStackModern() {
         return ItemStackSerialization.readModern(this);
+    }
+
+    public ItemStack callItemStackDecodeEvent(ItemStack itemStack) {
+        if (this.event != null) {
+            ItemStackDecodeEvent decodeEvent = new ItemStackDecodeEvent(this, this.event, itemStack);
+            PacketEvents.getAPI().getEventManager().callEvent(decodeEvent, () -> {}, !this.event.isAutoProtocolTranslation());
+            return decodeEvent.getItemStack();
+        } else {
+            return itemStack;
+        }
+    }
+
+    public void callReadSlotsEvent(int size) {
+        if (this.event != null) {
+            ReadSlotsEvent readSlotsEvent = new ReadSlotsEvent(this, this.event, size);
+            PacketEvents.getAPI().getEventManager().callEvent(readSlotsEvent, () -> {}, !this.event.isAutoProtocolTranslation());
+        }
+    }
+
+    private NBT callNBTDecodeEvent(NBT nbt) {
+        if (this.event != null && nbt != null) {
+            NBTDecodeEvent decodeEvent = new NBTDecodeEvent(this, this.event, nbt, nbt.getDecodedSizeBytes());
+            PacketEvents.getAPI().getEventManager().callEvent(decodeEvent, () -> {}, !this.event.isAutoProtocolTranslation());
+            return decodeEvent.getNbt();
+        } else {
+            return nbt;
+        }
+    }
+
+    private void setDecodedNBTSize(NBT nbt, int readerIndex) {
+        if (nbt != null && nbt != NBTEnd.INSTANCE) {
+            nbt.setDecodedSizeBytes(ByteBufHelper.readerIndex(this.buffer) - readerIndex);
+        }
     }
 
     public ItemStack readPresentItemStack() {
@@ -539,7 +587,10 @@ public class PacketWrapper<T extends PacketWrapper<T>> {
     }
 
     public NBT readNBTRaw() {
-        return NBTCodec.readNBTFromBuffer(buffer, serverVersion);
+        int readerIndex = ByteBufHelper.readerIndex(this.buffer);
+        NBT nbt = NBTCodec.readNBTFromBuffer(this.buffer, this.serverVersion);
+        this.setDecodedNBTSize(nbt, readerIndex);
+        return this.callNBTDecodeEvent(nbt);
     }
 
     public NBTCompound readUnlimitedNBT() {
@@ -547,7 +598,10 @@ public class PacketWrapper<T extends PacketWrapper<T>> {
     }
 
     public NBT readUnlimitedNBTRaw() {
-        return NBTCodec.readNBTFromBuffer(buffer, serverVersion, NBTLimiter.noop());
+        int readerIndex = ByteBufHelper.readerIndex(this.buffer);
+        NBT nbt = NBTCodec.readNBTFromBuffer(this.buffer, this.serverVersion, NBTLimiter.noop());
+        this.setDecodedNBTSize(nbt, readerIndex);
+        return nbt;
     }
 
     public void writeNBT(NBTCompound nbt) {
